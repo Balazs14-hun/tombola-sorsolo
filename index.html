@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tombola sorsoló</title>
+  <meta name="description" content="Súlyozott tombola sorsoló kerék – minden jegy egyforma eséllyel nyer.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A1%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css?v=1">
+</head>
+<body>
+  <div id="banners" class="banners" aria-live="polite"></div>
+
+  <header class="topbar">
+    <div class="brand">🎟️ Tombola sorsoló</div>
+    <div class="now-drawing" id="now-drawing" aria-live="polite"></div>
+    <div class="top-actions">
+      <button id="btn-mute" class="icon-btn" type="button" title="Hang ki/be">🔊</button>
+      <button id="btn-present" class="icon-btn" type="button" title="Kivetítés (teljes képernyő)">⛶</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage">
+      <div class="pointer-label" id="pointer-label" aria-live="off">&nbsp;</div>
+      <div class="wheel-box" id="wheel-box" title="Kattints a pörgetéshez">
+        <canvas id="wheel-canvas" aria-label="Szerencsekerék"></canvas>
+      </div>
+      <div class="stage-footer">
+        <button id="btn-spin" class="spin-btn" type="button">Pörgetés!</button>
+        <div class="spin-hint" id="spin-hint"></div>
+        <div class="remaining" id="remaining"></div>
+      </div>
+      <button id="btn-exit-present" class="exit-present" type="button" title="Kilépés a kivetítésből">✕ Kivetítés vége</button>
+    </section>
+
+    <aside class="panel">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" type="button" role="tab" aria-selected="true" data-tab="participants">Résztvevők</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="prizes">Nyeremények</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="results">Eredmények</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="backup">Mentés</button>
+      </nav>
+
+      <fieldset id="panel-fieldset" class="panel-body">
+        <!-- Participants -->
+        <div class="tab-pane active" data-pane="participants">
+          <form id="form-add-person" class="add-row" autocomplete="off">
+            <input id="in-person-name" placeholder="Név" maxlength="80" aria-label="Név">
+            <input id="in-person-tickets" class="num" type="number" min="1" step="1" value="1" aria-label="Jegyek száma" title="Jegyek száma">
+            <button type="submit" class="btn primary">Hozzáadás</button>
+          </form>
+          <details class="bulk">
+            <summary>Tömeges hozzáadás (beillesztés)</summary>
+            <p class="hint">Soronként egy ember: <code>Név;jegyek</code> – vessző vagy tabulátor is jó, Excelből is bemásolható. Szám nélkül 1 jegy. Meglévő névnél a jegyek hozzáadódnak.</p>
+            <textarea id="in-bulk" rows="6" placeholder="Kovács Anna;3&#10;Nagy Béla;1&#10;Szabó Csilla"></textarea>
+            <div class="bulk-errors" id="bulk-errors"></div>
+            <button id="btn-bulk-add" class="btn" type="button">Hozzáadás</button>
+          </details>
+          <div class="list-head">
+            <input id="in-filter" type="search" placeholder="Keresés…" aria-label="Keresés a résztvevők között">
+            <span id="totals" class="muted"></span>
+          </div>
+          <div id="people-list" class="list"></div>
+        </div>
+
+        <!-- Prizes -->
+        <div class="tab-pane" data-pane="prizes">
+          <form id="form-add-prize" class="add-row" autocomplete="off">
+            <input id="in-prize-name" placeholder="Nyeremény (pl. Ajándékkosár)" maxlength="80" aria-label="Nyeremény neve">
+            <button type="submit" class="btn primary">Hozzáadás</button>
+          </form>
+          <p class="hint">A nyereményeket a lista sorrendjében sorsoljuk. A nyilakkal átrendezheted.</p>
+          <div class="list-head"><span id="prize-totals" class="muted"></span></div>
+          <div id="prize-list" class="list"></div>
+        </div>
+
+        <!-- Results -->
+        <div class="tab-pane" data-pane="results">
+          <div class="btn-row">
+            <button id="btn-undo" class="btn" type="button">↶ Utolsó visszavonása</button>
+            <button id="btn-csv" class="btn" type="button">⬇ Eredmények (CSV)</button>
+          </div>
+          <div id="results-list" class="list"></div>
+        </div>
+
+        <!-- Backup / transfer -->
+        <div class="tab-pane" data-pane="backup">
+          <h3>Átvitel másik gépre</h3>
+          <p class="hint">A teljes lista (résztvevők, jegyek, nyeremények, eredmények) szövegként másolható – elküldheted Messengeren, és a másik gépen beillesztheted.</p>
+          <div class="btn-row">
+            <button id="btn-copy-list" class="btn primary" type="button">📋 Lista másolása</button>
+            <button id="btn-paste-list" class="btn" type="button">📥 Lista beillesztése</button>
+          </div>
+          <h3>Biztonsági mentés fájlba</h3>
+          <div class="btn-row">
+            <button id="btn-json-save" class="btn" type="button">💾 Mentés fájlba</button>
+            <button id="btn-json-load" class="btn" type="button">📂 Betöltés fájlból</button>
+          </div>
+          <p class="hint">Minden változás azonnal mentődik ebben a böngészőben, így frissítés vagy összeomlás után is megmarad. A fájl/szöveg mentés arra az esetre kell, ha másik gépen vagy böngészőben folytatnád.</p>
+          <h3>Új tombola</h3>
+          <button id="btn-reset" class="btn danger" type="button">🗑 Minden törlése</button>
+        </div>
+      </fieldset>
+    </aside>
+  </main>
+
+  <footer class="footer">
+    <span>Minden jegy egyforma eséllyel nyer · a sorsolás a böngésző kriptográfiai véletlenszám-generátorával történik</span>
+    <span id="app-version"></span>
+  </footer>
+
+  <!-- Winner modal -->
+  <div id="winner-modal" class="modal" hidden>
+    <div class="modal-card winner-card" role="dialog" aria-modal="true" aria-labelledby="winner-name">
+      <div class="winner-title">🎉 Gratulálunk! 🎉</div>
+      <div class="winner-name" id="winner-name"></div>
+      <div class="winner-prize-line">nyereménye: <strong id="winner-prize"></strong></div>
+      <div class="winner-left muted" id="winner-left"></div>
+      <div class="modal-actions">
+        <button id="btn-close" class="btn" type="button">Bezárás <kbd>Esc</kbd></button>
+        <button id="btn-next" class="btn primary" type="button">Következő sorsolás</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Text modal (copy / paste list) -->
+  <div id="text-modal" class="modal" hidden>
+    <div class="modal-card text-card" role="dialog" aria-modal="true" aria-labelledby="text-title">
+      <h2 id="text-title"></h2>
+      <p id="text-help" class="hint"></p>
+      <textarea id="text-area" rows="12" spellcheck="false"></textarea>
+      <div id="text-preview" class="text-preview"></div>
+      <div class="modal-actions">
+        <button id="btn-text-cancel" class="btn" type="button">Mégse</button>
+        <button id="btn-text-copy" class="btn primary" type="button">Másolás</button>
+        <button id="btn-text-ok" class="btn primary" type="button">Betöltés</button>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="confetti" class="confetti" aria-hidden="true"></canvas>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <input type="file" id="file-import" accept=".json,application/json" hidden>
+
+  <script src="js/draw.js?v=1"></script>
+  <script src="js/state.js?v=1"></script>
+  <script src="js/transfer.js?v=1"></script>
+  <script src="js/effects.js?v=1"></script>
+  <script src="js/wheel.js?v=1"></script>
+  <script src="js/app.js?v=1"></script>
+</body>
+</html>

@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <title>Tombola sorsoló – tesztek</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #111; color: #eee; padding: 20px; }
+    .pass { color: #06d6a0; } .fail { color: #ef476f; font-weight: 700; }
+    #summary { font-size: 1.4rem; margin-bottom: 16px; }
+    li { margin: 2px 0; }
+  </style>
+</head>
+<body>
+  <h1>Tesztek</h1>
+  <div id="summary">Fut…</div>
+  <ul id="out"></ul>
+
+  <script src="js/draw.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/transfer.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    var results = [];
+    function test(name, fn) {
+      try { fn(); results.push({ name: name, ok: true }); }
+      catch (e) { results.push({ name: name, ok: false, err: e.message }); console.error(name, e); }
+    }
+    function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion failed'); }
+    function eq(a, b, msg) { if (a !== b) throw new Error((msg || '') + ' expected ' + JSON.stringify(b) + ' got ' + JSON.stringify(a)); }
+
+    // Deterministic RNG for repeatable tests (xorshift32).
+    function seeded(seed) {
+      var x = seed >>> 0 || 1;
+      return function () { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x; };
+    }
+
+    var TAU = Draw.TAU;
+
+    test('pickTicket always within range', function () {
+      [1, 2, 3, 7, 68, 1000, 99991].forEach(function (n) {
+        for (var i = 0; i < 2000; i++) {
+          var t = Draw.pickTicket(n);
+          assert(Number.isInteger(t) && t >= 0 && t < n, 'n=' + n + ' got ' + t);
+        }
+      });
+    });
+
+    test('pickTicket rejects values above the unbiased limit', function () {
+      // n=3: limit = floor(2^32/3)*3 = 4294967295; value 4294967295 must be rejected.
+      var seq = [4294967295, 4294967295, 5];
+      var rng = function () { return seq.shift(); };
+      eq(Draw.pickTicket(3, rng), 2, 'after two rejections');
+    });
+
+    test('pickTicket throws on invalid n', function () {
+      [0, -1, 1.5, NaN].forEach(function (n) {
+        var threw = false;
+        try { Draw.pickTicket(n); } catch (e) { threw = true; }
+        assert(threw, 'n=' + n);
+      });
+    });
+
+    test('buildLayout: angles proportional to tickets, skips 0', function () {
+      var L = Draw.buildLayout([
+        { id: 'a', name: 'A', tickets: 1 },
+        { id: 'z', name: 'Z', tickets: 0 },
+        { id: 'b', name: 'B', tickets: 3 }
+      ]);
+      eq(L.total, 4);
+      eq(L.segments.length, 2);
+      eq(L.segments[0].start, 0);
+      assert(Math.abs(L.segments[0].end - TAU / 4) < 1e-12);
+      eq(L.segments[1].firstTicket, 1);
+      assert(Math.abs(L.segments[1].end - TAU) < 1e-12);
+    });
+
+    test('segmentForTicket maps every ticket to its owner', function () {
+      var L = Draw.buildLayout([{ id: 'a', tickets: 2 }, { id: 'b', tickets: 1 }, { id: 'c', tickets: 3 }]);
+      var owners = [];
+      for (var i = 0; i < L.total; i++) owners.push(Draw.segmentForTicket(L, i).id);
+      eq(owners.join(''), 'aabccc');
+    });
+
+    test('wheel always lands on the drawn winner (20k random draws)', function () {
+      var rng = seeded(12345);
+      var configs = [
+        [1], [1, 1], [5], [1, 2, 5, 10, 50], [100, 1, 1, 1],
+        Array.from({ length: 100 }, function (_, i) { return 1 + (i % 7); })
+      ];
+      configs.forEach(function (tix) {
+        var L = Draw.buildLayout(tix.map(function (t, i) { return { id: 'p' + i, name: 'P' + i, tickets: t }; }));
+        var r = 0;
+        for (var k = 0; k < 20000 / configs.length; k++) {
+          var ticket = Draw.pickTicket(L.total, rng);
+          var winner = Draw.segmentForTicket(L, ticket);
+          var theta = Draw.landingAngle(ticket, L.total, Draw.randomUnit(rng));
+          var target = Draw.targetRotation(r, theta, Draw.randomTurns(rng));
+          assert(target > r, 'wheel must turn forward');
+          assert(target - r >= 5 * TAU && target - r < 9 * TAU, 'turns out of range');
+          var hit = Draw.hitTest(L, target);
+          assert(hit.id === winner.id, 'landed on ' + hit.id + ' expected ' + winner.id + ' (tix ' + tix.join(',') + ')');
+          var hit2 = Draw.hitTest(L, Draw.mod(target, TAU));
+          assert(hit2.id === winner.id, 'normalised rotation mismatch');
+          r = Draw.mod(target, TAU);
+        }
+      });
+    });
+
+    test('landing point stays inside the ticket sub-slice', function () {
+      var total = 300;
+      [0, 1, 150, 299].forEach(function (t) {
+        [0, 0.5, 0.999999].forEach(function (u) {
+          var th = Draw.landingAngle(t, total, u);
+          assert(th > TAU * t / total && th < TAU * (t + 1) / total);
+        });
+      });
+    });
+
+    test('chi-square: frequencies match ticket shares (100k draws, tickets 1,2,5,10,50)', function () {
+      var tix = [1, 2, 5, 10, 50];
+      var L = Draw.buildLayout(tix.map(function (t, i) { return { id: i, tickets: t }; }));
+      var N = 100000, counts = tix.map(function () { return 0; });
+      for (var i = 0; i < N; i++) counts[Draw.segmentForTicket(L, Draw.pickTicket(L.total)).id]++;
+      var chi = 0;
+      tix.forEach(function (t, i) { var exp = N * t / L.total; chi += Math.pow(counts[i] - exp, 2) / exp; });
+      // df = 4, p = 0.001 critical value 18.47
+      assert(chi < 18.47, 'chi^2 = ' + chi.toFixed(2) + ' counts ' + counts.join(','));
+      results.push({ name: '  χ² = ' + chi.toFixed(2) + ' (kritikus 18,47) · darabszám: ' + counts.join(', '), ok: true });
+    });
+
+    test('bulk parse: separators, defaults, errors', function () {
+      var r = Transfer.parseBulk('Kovács Anna;3\nNagy Béla,2\nSzabó\tCsilla\t4\nEgyedül\nKovács, Ilona\n\nRossz;abc\nNulla;0');
+      eq(r.items.length, 5);
+      eq(r.items[0].name, 'Kovács Anna'); eq(r.items[0].tickets, 3);
+      eq(r.items[1].tickets, 2);
+      eq(r.items[2].name, 'Szabó Csilla'); eq(r.items[2].tickets, 4);
+      eq(r.items[3].tickets, 1);
+      eq(r.items[4].name, 'Kovács, Ilona'); eq(r.items[4].tickets, 1);
+      eq(r.errors.length, 2);
+      eq(r.errors[0].line, 7);
+    });
+
+    test('names are NFC-normalised (decomposed ő == composed ő)', function () {
+      var decomposed = 'Körő';  // "Körő" decomposed with combining marks
+      eq(State.cleanName(decomposed), 'Körő'.normalize('NFC'));
+      eq(State.nameKey(decomposed), State.nameKey('KÖRŐ'));
+    });
+
+    test('full text format round-trips', function () {
+      var data = {
+        participants: [{ id: '1', name: 'Kovács Anna', tickets: 2 }, { id: '2', name: 'Nagy Béla', tickets: 0 }],
+        prizes: [{ id: 'x', name: 'TV' }, { id: 'y', name: 'Utalvány' }],
+        draws: [{ id: 'd', prizeId: 'x', prizeName: 'TV', participantId: '2', winnerName: 'Nagy Béla', status: 'won', revealed: true }]
+      };
+      var text = Transfer.serialize(data);
+      assert(Transfer.isFullFormat(text));
+      var r = Transfer.parseFull(text);
+      eq(r.errors.length, 0, 'errors');
+      eq(r.summary.people, 2); eq(r.summary.prizes, 2); eq(r.summary.drawn, 1); eq(r.summary.tickets, 2);
+      var s = State.normalize(r.data);
+      eq(Transfer.serialize(s), text, 'second serialisation');
+    });
+
+    test('full format survives Messenger-style mangling (CRLF, blank lines, spaces)', function () {
+      var text = '  #TOMBOLA v1\r\n\r\n[Résztvevők]\r\n  Kovács Anna ; 3  \r\nKovács Anna;1\r\n[Nyeremények]\r\nTV ; kisorsolva ; Kovács Anna\r\nKosár;\r\n';
+      var r = Transfer.parseFull(text);
+      eq(r.errors.length, 0, JSON.stringify(r.errors));
+      eq(r.summary.people, 1); eq(r.summary.tickets, 4); eq(r.summary.drawn, 1);
+    });
+
+    test('CSV: BOM, semicolons, quoting, formula guard', function () {
+      var csv = Transfer.toCsv({ draws: [
+        { prizeName: 'TV; nagy', winnerName: '=HACK()', status: 'won', time: null },
+        { prizeName: 'Kosár', winnerName: 'Béla', status: 'undone', time: null }
+      ] });
+      eq(csv.charAt(0), '﻿');
+      assert(csv.indexOf('"TV; nagy"') > 0, 'quoted');
+      assert(csv.indexOf("'=HACK()") > 0, 'formula guard');
+      assert(csv.indexOf('visszavonva') > 0);
+    });
+
+    // ---------- render ----------
+    var fails = results.filter(function (r) { return !r.ok; }).length;
+    var out = document.getElementById('out');
+    results.forEach(function (r) {
+      var li = document.createElement('li');
+      li.className = r.ok ? 'pass' : 'fail';
+      li.textContent = (r.ok ? '✔ ' : '✘ ') + r.name + (r.err ? ' — ' + r.err : '');
+      out.appendChild(li);
+    });
+    var sum = document.getElementById('summary');
+    sum.className = fails ? 'fail' : 'pass';
+    sum.textContent = fails ? fails + ' teszt HIBÁS' : 'Minden teszt sikeres';
+    window.TEST_RESULT = { fails: fails, results: results };
+  })();
+  </script>
+</body>
+</html>
