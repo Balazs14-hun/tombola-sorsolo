@@ -4,7 +4,7 @@
 (function (global) {
   'use strict';
 
-  var APP_VERSION = '1.0.0';
+  var APP_VERSION = '1.1.0';
   var BACKUP_REMIND_AFTER = 3; // won draws since the last backup
   var MODAL_GUARD_MS = 800;
 
@@ -16,6 +16,7 @@
   var wheel = null;
   var isSpinning = false;
   var spinningDraw = null;       // {prizeId, prizeName} of the draw being animated
+  var resultsView = false;       // presentation-mode results screen instead of the wheel
   var modalDraw = null;          // draw shown in the winner modal
   var modalGuardUntil = 0;
   var textModalMode = null;      // 'paste' | 'show' | null
@@ -104,6 +105,8 @@
     document.body.classList.toggle('locked', locked);
     $('#panel-fieldset').disabled = locked;
 
+    document.body.classList.toggle('show-results', resultsView);
+    $('#btn-results-view').disabled = locked;
     renderHeader();
     renderStage();
     // While the wheel turns the draw is already saved, but nothing on screen
@@ -112,6 +115,7 @@
     renderPeople();
     renderPrizes();
     renderResults();
+    renderResultsView();
     renderBanners();
 
     // Wheel stays frozen on the spin snapshot until the winner modal closes.
@@ -136,6 +140,8 @@
     box.textContent = '';
     if (!s.prizes.length) {
       box.appendChild(el('span', { class: 'muted', text: 'Adj hozzá nyereményeket a sorsoláshoz' }));
+    } else if (prize && !spinningDraw && !State.pool().length && State.wonDraws().length) {
+      box.appendChild(el('strong', { text: 'Elfogytak a jegyek – vége a sorsolásnak! 🎉' }));
     } else if (prize) {
       var idx = s.prizes.indexOf(prize) + 1;
       box.appendChild(el('span', { class: 'label', text: 'Most sorsolunk (' + idx + '/' + s.prizes.length + '):' }));
@@ -292,6 +298,47 @@
     $('#btn-csv').disabled = !s.draws.length;
   }
 
+  /** Big projector-friendly list: every prize in order with its winner. */
+  function renderResultsView() {
+    var s = State.data;
+    var list = $('#results-view-list');
+    list.textContent = '';
+    var shownDraws = {};
+    var n = 0;
+    function item(prizeName, winnerName) {
+      n++;
+      list.appendChild(el('li', { class: winnerName ? '' : 'pending' }, [
+        el('span', { class: 'rv-idx', text: n + '.' }),
+        el('span', { class: 'rv-prize', text: prizeName }),
+        el('span', { class: 'rv-winner', text: winnerName || 'sorsolásra vár' })
+      ]));
+    }
+    s.prizes.forEach(function (pz) {
+      var d = State.prizeDraw(pz.id);
+      if (d) shownDraws[d.id] = true;
+      item(pz.name, d ? d.winnerName : null);
+    });
+    // Won draws whose prize was later removed from the list.
+    State.wonDraws().forEach(function (d) {
+      if (!shownDraws[d.id]) item(d.prizeName, d.winnerName);
+    });
+    list.classList.toggle('two-col', n > 12); // long lists fit a projector without scrolling
+    if (!n) list.appendChild(el('li', { class: 'pending' }, [el('span', { class: 'rv-prize', text: 'Még nincs nyeremény.' })]));
+  }
+
+  /** No more draws possible: every prize is drawn, or no tickets are left. */
+  function raffleFinished() {
+    return State.data.prizes.length > 0 && (!State.currentPrize() || !State.pool().length);
+  }
+
+  function setResultsView(on) {
+    if (on && isLocked()) return; // never hide a spin or a winner reveal
+    resultsView = !!on && document.body.classList.contains('presenting');
+    render();
+    if (resultsView) $('#btn-results-back').focus();
+    else setTimeout(function () { wheel.resize(); }, 30);
+  }
+
   function renderBanners() {
     var box = $('#banners');
     box.textContent = '';
@@ -392,7 +439,12 @@
     State.markRevealed(modalDraw.id);
     modalDraw = null;
     $('#winner-modal').hidden = true;
+    // After the last prize, the projector switches to the results screen.
+    if (document.body.classList.contains('presenting') && raffleFinished()) {
+      resultsView = true;
+    }
     render();
+    if (resultsView) $('#btn-results-back').focus();
     return true;
   }
 
@@ -598,6 +650,10 @@
   function togglePresent() {
     var on = !document.body.classList.contains('presenting');
     document.body.classList.toggle('presenting', on);
+    // Re-entering presentation after the raffle is over goes straight to the
+    // results (e.g. after Esc closed the last popup and left fullscreen).
+    resultsView = on && !isLocked() && raffleFinished();
+    render();
     try {
       if (on && document.documentElement.requestFullscreen && !document.fullscreenElement) {
         document.documentElement.requestFullscreen().catch(function () { /* still presenting */ });
@@ -611,6 +667,8 @@
   document.addEventListener('fullscreenchange', function () {
     if (!document.fullscreenElement && document.body.classList.contains('presenting')) {
       document.body.classList.remove('presenting');
+      resultsView = false;
+      render();
       setTimeout(function () { wheel.resize(); }, 50);
     }
   });
@@ -640,6 +698,17 @@
         if (e.key === 'Escape') closeWinner();
         else if (!$('#btn-next').hidden) nextDraw();
         else closeWinner();
+      }
+      return;
+    }
+    if (resultsView) {
+      // Space / Enter / Backspace = back to the wheel; arrows/Page keys scroll the list.
+      if (e.key === ' ' || e.key === 'Enter' || e.key === 'Backspace') {
+        e.preventDefault();
+        if (!e.repeat) setResultsView(false);
+      } else {
+        var step = { ArrowDown: 80, ArrowUp: -80, PageDown: 400, PageUp: -400 }[e.key];
+        if (step) { e.preventDefault(); $('#results-view-list').scrollBy({ top: step, behavior: 'smooth' }); }
       }
       return;
     }
@@ -697,6 +766,8 @@
     });
     $('#btn-present').addEventListener('click', togglePresent);
     $('#btn-exit-present').addEventListener('click', togglePresent);
+    $('#btn-results-view').addEventListener('click', function () { setResultsView(true); });
+    $('#btn-results-back').addEventListener('click', function () { setResultsView(false); });
 
     $$('.tab').forEach(function (tab) {
       tab.addEventListener('click', function () {

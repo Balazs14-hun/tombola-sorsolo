@@ -6,7 +6,7 @@
   <title>Tombola sorsoló</title>
   <meta name="description" content="Súlyozott tombola sorsoló kerék – minden jegy egyforma eséllyel nyer.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A1%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=1">
+  <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body>
   <div id="banners" class="banners" aria-live="polite"></div>
@@ -31,7 +31,15 @@
         <div class="spin-hint" id="spin-hint"></div>
         <div class="remaining" id="remaining"></div>
       </div>
-      <button id="btn-exit-present" class="exit-present" type="button" title="Kilépés a kivetítésből">✕ Kivetítés vége</button>
+      <div id="results-view" class="results-view">
+        <h2 class="results-view-title">🏆 Eredmények</h2>
+        <ol id="results-view-list" class="results-view-list"></ol>
+        <button id="btn-results-back" class="btn primary results-back" type="button">← Vissza a kerékhez</button>
+      </div>
+      <div class="present-controls">
+        <button id="btn-results-view" class="present-btn" type="button" title="Eredmények megjelenítése">🏆 Eredmények</button>
+        <button id="btn-exit-present" class="present-btn" type="button" title="Kilépés a kivetítésből">✕ Kivetítés vége</button>
+      </div>
     </section>
 
     <aside class="panel">
@@ -143,11 +151,11 @@
   <div id="toast" class="toast" role="status" hidden></div>
   <input type="file" id="file-import" accept=".json,application/json" hidden>
 
-  <script src="js/draw.js?v=1"></script>
-  <script src="js/state.js?v=1"></script>
-  <script src="js/transfer.js?v=1"></script>
-  <script src="js/effects.js?v=1"></script>
-  <script src="js/wheel.js?v=1"></script>
-  <script src="js/app.js?v=1"></script>
+  <script src="js/draw.js?v=2"></script>
+  <script src="js/state.js?v=2"></script>
+  <script src="js/transfer.js?v=2"></script>
+  <script src="js/effects.js?v=2"></script>
+  <script src="js/wheel.js?v=2"></script>
+  <script src="js/app.js?v=2"></script>
 </body>
 </html>
